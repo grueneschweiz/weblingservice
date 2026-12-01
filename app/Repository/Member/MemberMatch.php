@@ -272,8 +272,11 @@ class MemberMatch
     }
     
     /**
-     * Compare names (case insensitive). If they are not equal, test if the
+     * Compare names (case and accent insensitive). If they are not equal, test if the
      * additional characters are separated either by a hyphen or a space.
+     *
+     * German umlauts match both their transcription and the plain vowel
+     * (Jürg = Juerg = Jurg), but Juerg and Jurg don't match each other.
      *
      * @param string $shortName
      * @param string $fullName
@@ -282,17 +285,55 @@ class MemberMatch
      */
     private static function isShortNameOf(string $shortName, string $fullName)
     {
-        if (0 === strcasecmp($shortName, $fullName)) {
-            return true;
-        }
-        
-        $shortName = preg_quote($shortName, '/');
-        
-        if (preg_match("/^{$shortName}[- ]/i", $fullName)) {
-            return true;
+        foreach (self::normalizeName($shortName) as $short) {
+            foreach (self::normalizeName($fullName) as $full) {
+                if ($short === $full) {
+                    return true;
+                }
+
+                $quoted = preg_quote($short, '/');
+
+                if (preg_match("/^{$quoted}[- ]/u", $full)) {
+                    return true;
+                }
+            }
         }
         
         return false;
+    }
+
+    /**
+     * Normalize a name for comparison: collapse whitespace, strip diacritics
+     * and lowercase (multibyte safe).
+     *
+     * Decomposes to NFD so precomposed (é) and combining (e + ́) forms are
+     * treated equally, then removes the nonspacing marks. Uses the
+     * symfony/polyfill-intl-normalizer if the intl extension is missing.
+     *
+     * Returns two variants: one with ä/ö/ü transcribed as ae/oe/ue and one
+     * with the umlaut dots simply removed. Identical for names without
+     * umlauts.
+     *
+     * @param string $name
+     *
+     * @return string[]
+     */
+    private static function normalizeName(string $name): array
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $name));
+        $decomposed = \Normalizer::normalize($name, \Normalizer::FORM_D);
+        if (false === $decomposed) {
+            return [mb_strtolower($name, 'UTF-8')];
+        }
+
+        // U+0308 is the combining diaeresis; only a/o/u are German umlauts
+        // (keep ë/ï as in Noël or Zoë to the plain-vowel variant)
+        $transcribed = preg_replace('/([aouAOU])\x{0308}/u', '$1e', $decomposed);
+
+        return array_unique(array_map(
+            static fn(string $variant) => mb_strtolower(preg_replace('/\p{Mn}+/u', '', $variant), 'UTF-8'),
+            [$transcribed, $decomposed]
+        ));
     }
     
     /**
