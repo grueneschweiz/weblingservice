@@ -570,3 +570,6 @@ mappings:
 - key: networkOther
   type: TextField
   weblingKey: Anderes (zB Komitees) / autres (p.ex. comité)
+- key: workshop
+  type: Skip
+  weblingKey: Werkstatt / atelier
